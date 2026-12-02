@@ -174,6 +174,9 @@ h2 { font-size: 18px; border-top: 1px solid var(--line); padding-top: 8px; }
 .status .big.warn { color: var(--beni); }
 .message { min-height: 3em; font-size: 15px; line-height: 1.5; }
 .message.bad { color: var(--beni); }
+/* phones: the message moves above the rack (see placeMessage), so hints sit next to the tiles they name */
+#message-narrow:empty, #message-wide:empty { display: none; }   /* the unused slot takes no grid gap */
+@media (max-width: 900px) { .play .message { min-height: 1.5em; } }
 form.settings { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
 .field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 .field.wide { grid-column: 1 / -1; }
@@ -211,6 +214,7 @@ footer { margin-top: 12px; }
         <div class="table" id="table" aria-live="polite"></div>
       </section>
 
+      <div id="message-narrow"></div>
       <section class="rack-wrap" aria-labelledby="rack-title">
         <div class="board-head">
           <span class="mark" id="rack-title">Your rack</span>
@@ -238,7 +242,7 @@ footer { margin-top: 12px; }
         <div><span class="label">Round</span><span class="big" id="round">1</span></div>
         <div><span class="label">Time</span><span class="big" id="clock">–</span></div>
       </div>
-      <p class="message" id="message" role="status" aria-live="polite"></p>
+      <div id="message-wide"><p class="message" id="message" role="status" aria-live="polite"></p></div>
 
       <section style="display:grid;gap:10px">
         <h2>Score</h2>
@@ -548,6 +552,13 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
 
 (() => {
   document.getElementById("nojs").hidden = true;
+
+  // The side column stacks under the game on narrow screens, which would put the message far below the
+  // rack. There, move the message above the rack instead; move it back when the screen widens.
+  const narrow = matchMedia("(max-width: 900px)");
+  const placeMessage = () => document.getElementById(narrow.matches ? "message-narrow" : "message-wide").appendChild(document.getElementById("message"));
+  narrow.addEventListener("change", placeMessage);
+  placeMessage();
   const $ = (id) => document.getElementById(id);
   const COLOUR_NAMES = ["black", "red", "blue", "green"], GLYPHS = ["●", "◆", "■", "▲"];
   const SEATS = ["West", "North", "East"];
