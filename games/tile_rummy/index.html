@@ -1,0 +1,988 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tile Rummy</title>
+<style>
+/* Kinari theme (~/.claude/skills/my-theme/theme.css, inlined) */
+/* Kinari: unbleached paper, sumi ink, one beni red. Newspaper structure, MUJI restraint.
+   Colour budget: paper ~60, sumi ~30, beni ~10. Page chrome uses only these three families
+   (plus at most one optional fourth); --ai, --koke, --kuri and --nezumi are for chart drawing code only (series 2 is --beni). */
+:root {
+  /* paper family (~60%) */
+  --bg: #f4f0e8;        /* unbleached paper */
+  --surface: #faf8f3;   /* rare: inputs, a single boxed note */
+  --washi: #d6c9b2;     /* fills only: meters, bars, histogram bodies. Never a line or text */
+  /* sumi family (~30%) */
+  --ink: #2e2a26;
+  --muted: #6b645b;     /* standfirst, side labels, secondary text */
+  --faint: #716b63;     /* source lines, axis ticks */
+  --line: #d9d1c3;      /* hairlines */
+  --grid: #e6dfd2;      /* chart gridlines */
+  /* beni (~10%): the one accent */
+  --beni: #8f1f2e;
+  /* chart series, drawing code only; all clear 3:1 on --bg */
+  --ai: #2f4a6d;        /* indigo (藍) */
+  --koke: #5d6b3c;      /* moss (苔) */
+  --kuri: #8f6a3e;      /* chestnut brown (栗) */
+  --nezumi: #8a8379;    /* stone grey (鼠): context series */
+  /* type: Arial 400 and 700, Courier New 400 for code only. No italic. No web fonts to load */
+  --sans: Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --mono: 'Courier New', Courier, monospace; /* code only; numbers stay in Arial */
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1d1b18; --surface: #252220; --washi: #5a4f40;
+    --ink: #ece6db; --muted: #a8a094; --faint: #8f887e; --line: #3a3530; --grid: #2c2824;
+    --beni: #e0707a;
+    --ai: #8fa8c8; --koke: #a9b67e; --kuri: #c9a46e; --nezumi: #9a938a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1d1b18; --surface: #252220; --washi: #5a4f40;
+  --ink: #ece6db; --muted: #a8a094; --faint: #8f887e; --line: #3a3530; --grid: #2c2824;
+  --beni: #e0707a;
+  --ai: #8fa8c8; --koke: #a9b67e; --kuri: #c9a46e; --nezumi: #9a938a;
+  color-scheme: dark;
+}
+
+/* base */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 17px/1.75 var(--sans); }
+h1, h2, h3 { font-family: var(--sans); font-weight: 400; margin: 0; text-wrap: balance; color: var(--ink); }
+h1 { font-size: clamp(30px, 4.6vw, 42px); line-height: 1.2; letter-spacing: -0.005em; }
+h2 { font-size: 24px; line-height: 1.3; }
+h3 { font-size: 15px; line-height: 1.4; font-weight: 700; }
+h1, h2 { color: var(--beni); }   /* titles carry the accent; h3 stays ink */
+p { margin: 0; max-width: 64ch; }
+a { color: var(--ink); text-decoration-color: var(--beni); text-underline-offset: 3px; }
+.lede, .standfirst { font-size: 19px; line-height: 1.6; color: var(--muted); }
+em, i, cite { font-style: normal; }   /* no italic: emphasis is colour (beni) or Arial 700 */
+b, strong { font-weight: 700; }
+.mark { display: inline-flex; align-items: center; gap: 8px; font: 700 13px/1.5 var(--sans); color: var(--ink); letter-spacing: 0.02em; }
+.mark::before { content: ""; width: 7px; height: 7px; background: var(--beni); }
+.em { color: var(--beni); }
+code { font-family: var(--mono); font-size: 0.85em; color: var(--ink); }
+pre { font-family: var(--mono); font-size: 13px; line-height: 1.55; background: var(--surface); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 14px 16px; margin: 0; overflow-x: auto; }
+figure { margin: 0; }
+figcaption { font: 400 12.5px/1.5 var(--sans); color: var(--faint); border-top: 1px solid var(--line); padding-top: 8px; }
+table { border-collapse: collapse; width: 100%; font: 400 14px/1.45 var(--sans); font-variant-numeric: tabular-nums; }
+th { font: 400 12.5px/1.3 var(--sans); color: var(--muted); text-align: left; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--ink); vertical-align: bottom; }
+td { padding: 9px 10px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; }
+th.num { text-align: right; }
+button { font: 700 14px/1 var(--sans); padding: 10px 14px; border: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--ink); cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--ink); }
+button.primary, button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+button:disabled { opacity: 0.4; cursor: default; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+input, select { font: 400 15px/1.2 var(--sans); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 0; padding: 7px 8px; }
+footer { font: 400 12.5px/1.5 var(--sans); color: var(--faint); border-top: 1px solid var(--line); padding-top: 16px; }
+footer p { max-width: none; }   /* footers are short reference text: they may use the whole column */
+/* charts and diagrams stretch to their figure; never style bare `svg`, or MathJax formulas blow up in Safari */
+figure > svg, .fig-scroll > svg { display: block; width: 100%; height: auto; }
+mjx-container svg { display: inline; max-width: none; }
+mjx-container[display="true"] { overflow-x: auto; overflow-y: hidden; max-width: 100%; }
+
+/* Page layout: the table and your rack lead on the left; status, score, hints, settings and the log sit in a
+   narrow column beside them (stacked below under 900px). Tiles are the game's drawing: like chart series,
+   their four number colours use ink, beni, ai and koke, each with its own shape so colour never carries
+   the meaning alone. */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { padding: 20px 16px 48px; }
+main { max-width: 1180px; margin-inline: auto; display: grid; gap: 22px; }
+header { display: grid; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 14px; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; align-items: start; }
+@media (max-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+.play { display: grid; gap: 18px; min-width: 0; }
+aside { display: grid; gap: 22px; align-content: start; min-width: 0; }
+h2 { font-size: 18px; border-top: 1px solid var(--line); padding-top: 8px; }
+.sub { font: 400 14px/1.5 var(--sans); color: var(--muted); }
+.nojs { border: 1px solid var(--beni); background: var(--surface); padding: 12px 14px; font-size: 15px; }
+
+/* opponents */
+.seats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); border-block: 1px solid var(--line); }
+.seat { padding: 10px 12px 10px 0; display: grid; gap: 2px; font-size: 14px; line-height: 1.35; }
+.seat + .seat { border-left: 1px solid var(--line); padding-left: 12px; }
+.seat .who { font-weight: 700; display: inline-flex; align-items: center; gap: 8px; }
+.seat .who::before { content: ""; width: 7px; height: 7px; background: transparent; }
+.seat.now .who::before { background: var(--beni); }
+.seat .what { color: var(--muted); }
+.seat .big { font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+
+/* tiles */
+.tile {
+  --w: 38px;
+  all: unset; box-sizing: border-box; cursor: pointer; position: relative;
+  width: var(--w); height: calc(var(--w) * 1.36); display: inline-grid; place-items: center; align-content: center; gap: 1px;
+  background: var(--surface); border: 1px solid var(--line); color: var(--ink);
+  font: 700 19px/1 var(--sans); font-variant-numeric: tabular-nums; user-select: none; -webkit-user-select: none;
+}
+.tile .g { font: 400 10px/1 var(--sans); }
+.tile.c1 { color: var(--beni); }
+.tile.c2 { color: var(--ai); }
+.tile.c3 { color: var(--koke); }
+.tile.joker .n { font-size: 20px; }
+.tile:hover { border-color: var(--muted); }
+.tile.c0, .tile.joker { color: var(--ink); }
+.tile[aria-pressed="true"] { background: var(--surface); border-color: var(--ink); outline: 2px solid var(--ink); outline-offset: -1px; transform: translateY(-5px); }
+.tile:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.tile.locked { cursor: default; }
+.tile.locked:hover { border-color: var(--line); }
+.tile.fresh::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: 3px; height: 2px; background: var(--beni); }
+.tile.hinted { outline: 2px dashed var(--beni); outline-offset: 1px; }
+@media (max-width: 520px) { .tile { --w: 30px; font-size: 15px; } .tile .g { font-size: 8px; } }
+@media (prefers-reduced-motion: no-preference) { .tile { transition: transform 0.12s; } }
+
+/* table */
+.board-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.table { display: flex; flex-wrap: wrap; gap: 16px 22px; align-items: flex-start; min-height: 120px; padding: 14px 0 6px; border-top: 1px solid var(--ink); }
+.set { display: grid; gap: 4px; cursor: pointer; padding: 2px; }
+.set .tiles { display: flex; gap: 3px; }
+.set .tag { font: 400 12px/1.2 var(--sans); color: var(--muted); min-height: 1.2em; }
+.set.bad .tag { color: var(--beni); font-weight: 700; }
+.set.bad .tiles { padding-bottom: 3px; border-bottom: 2px dotted var(--beni); }
+.set.target:hover .tiles { outline: 1px solid var(--ink); outline-offset: 3px; }
+.newset {
+  all: unset; box-sizing: border-box; cursor: pointer; display: grid; place-items: center;
+  min-width: 92px; height: calc(38px * 1.36); padding: 0 12px; border: 1px dashed var(--muted);
+  font: 400 13px/1.2 var(--sans); color: var(--muted);
+}
+.newset:hover, .newset.over { border-color: var(--ink); color: var(--ink); }
+.empty { color: var(--muted); font-size: 15px; align-self: center; }
+
+/* rack */
+.rack-wrap { display: grid; gap: 8px; }
+.rack { display: flex; flex-wrap: wrap; gap: 4px; min-height: 70px; padding: 12px 0; border-block: 1px solid var(--ink); cursor: pointer; }
+.rack.over, .set.over .tiles { outline: 1px solid var(--ink); outline-offset: 3px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.controls .spacer { flex: 1; }
+.check { font-size: 14px; color: var(--muted); min-height: 1.4em; }
+.check.ok { color: var(--ink); }
+.small { padding: 7px 10px; font-size: 13px; }
+
+/* side column */
+.status { display: grid; grid-template-columns: repeat(3, 1fr); border-block: 1px solid var(--line); }
+.status > div { padding: 10px 10px 10px 0; display: grid; gap: 2px; }
+.status > div + div { border-left: 1px solid var(--line); padding-left: 10px; }
+.status .label { font-size: 12.5px; color: var(--muted); }
+.status .big { font-size: 24px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.status .big.warn { color: var(--beni); }
+.message { min-height: 3em; font-size: 15px; line-height: 1.5; }
+.message.bad { color: var(--beni); }
+form.settings { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+.field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.field.wide { grid-column: 1 / -1; }
+.field.inline { display: flex; align-items: center; gap: 8px; color: var(--ink); grid-column: 1 / -1; }
+.field input[type="checkbox"] { accent-color: var(--ink); width: 16px; height: 16px; }
+form.settings button { grid-column: 1 / -1; }
+ol.log { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); font-size: 13.5px; line-height: 1.4; }
+ol.log li { padding: 6px 0; border-bottom: 1px solid var(--line); color: var(--muted); }
+ol.log li:first-child { color: var(--ink); }
+.rules { display: grid; gap: 8px; font-size: 14px; line-height: 1.55; color: var(--muted); }
+.rules b { color: var(--ink); }
+.rules p { max-width: none; }
+footer { margin-top: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <span class="mark">Games</span>
+    <h1>Tile Rummy</h1>
+    <p class="lede">Play runs and groups of numbered tiles against one to three computer opponents. Rearrange the whole table to fit your tiles in. Empty your rack first to win.</p>
+  </header>
+
+  <div class="layout">
+    <div class="play">
+      <p class="nojs" id="nojs"><b>The game is not running.</b> This screen is probably a preview that does not run scripts. Open the page in a browser.</p>
+
+      <div class="seats" id="seats"></div>
+
+      <section aria-labelledby="table-title" style="display:grid;gap:6px">
+        <div class="board-head">
+          <span class="mark" id="table-title">Table</span>
+          <span class="sub" id="table-sub"></span>
+        </div>
+        <div class="table" id="table" aria-live="polite"></div>
+      </section>
+
+      <section class="rack-wrap" aria-labelledby="rack-title">
+        <div class="board-head">
+          <span class="mark" id="rack-title">Your rack</span>
+          <span class="controls">
+            <button type="button" class="small" id="btn-sort-colour">Sort by colour</button>
+            <button type="button" class="small" id="btn-sort-number">Sort by number</button>
+          </span>
+        </div>
+        <div class="rack" id="rack" aria-label="Your rack: select tiles, then click a set, New set, or here to take them back"></div>
+        <p class="check" id="check" role="status"></p>
+        <div class="controls">
+          <button type="button" class="primary" id="btn-done">Done</button>
+          <button type="button" id="btn-draw">Draw a tile</button>
+          <button type="button" id="btn-reset">Reset turn</button>
+          <span class="spacer"></span>
+          <button type="button" id="btn-hint">Hint</button>
+          <button type="button" id="btn-apply" hidden>Apply hint</button>
+        </div>
+      </section>
+    </div>
+
+    <aside>
+      <div class="status">
+        <div><span class="label">Pool</span><span class="big" id="pool">0</span></div>
+        <div><span class="label">Round</span><span class="big" id="round">1</span></div>
+        <div><span class="label">Time</span><span class="big" id="clock">–</span></div>
+      </div>
+      <p class="message" id="message" role="status" aria-live="polite"></p>
+
+      <section style="display:grid;gap:10px">
+        <h2>Score</h2>
+        <table>
+          <thead><tr><th>Player</th><th class="num">Tiles</th><th class="num">Points</th></tr></thead>
+          <tbody id="scores"></tbody>
+        </table>
+        <button type="button" id="btn-next" hidden>Next round</button>
+      </section>
+
+      <section style="display:grid;gap:10px">
+        <h2>Settings</h2>
+        <form class="settings" id="settings">
+          <div class="field">
+            <label for="opponents">Opponents</label>
+            <select id="opponents"><option>1</option><option>2</option><option selected>3</option></select>
+          </div>
+          <div class="field">
+            <label for="level">Computer level</label>
+            <select id="level">
+              <option value="easy">Easy</option>
+              <option value="medium" selected>Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+          </div>
+          <label class="field inline"><input type="checkbox" id="timer" checked> 60-second turn timer</label>
+          <div class="field wide">
+            <label for="seed">Deal number (the same number deals the same game)</label>
+            <input type="number" id="seed" min="1" max="999999" inputmode="numeric">
+          </div>
+          <button type="submit">Start a new game</button>
+        </form>
+        <p class="sub"><b>Easy</b> plays new sets from its own rack. <b>Medium</b> also adds single tiles to sets on the table. <b>Hard</b> searches every way to rearrange the table, the same search as the Hint button.</p>
+      </section>
+
+      <section style="display:grid;gap:10px">
+        <h2>Log</h2>
+        <ol class="log" id="log"></ol>
+      </section>
+    </aside>
+  </div>
+
+  <section style="display:grid;gap:10px">
+    <h2>How to play</h2>
+    <div class="rules">
+      <p><b>Tiles:</b> 106 in all, numbers 1 to 13 in four colours (● black, ◆ red, ■ blue, ▲ green), two of each, plus two jokers (★). Everyone starts with 14.</p>
+      <p><b>Sets:</b> a <b>group</b> is 3 or 4 tiles of one number in different colours. A <b>run</b> is 3 or more numbers in a row in one colour; 1 is low only, so 12-13-1 is not a run. A joker stands in for any tile.</p>
+      <p><b>Opening:</b> your first play must be new sets from your own rack worth at least 30 points (a joker counts as the tile it stands for). Until you have opened, you cannot touch the tiles already on the table.</p>
+      <p><b>Your turn:</b> select tiles, then click a set to add them, <b>New set</b> to start one, or your rack to take back tiles you played this turn. On a computer you can also drag tiles. Once you have opened, you may split, join and rearrange any sets on the table. Press <b>Done</b> when every set is valid and you have played at least one tile, or <b>Draw a tile</b> to put the table back and end your turn. Table tiles, jokers included, never go back to a rack.</p>
+      <p><b>Timer:</b> if the minute runs out, the table goes back to how it was and you draw a tile.</p>
+      <p><b>Winning:</b> the first to empty their rack wins the round. Everyone else loses the points left on their rack (a joker costs 30) and the winner gains their total. If the pool runs out and a full round passes with no play, the lowest rack wins.</p>
+      <p><b>Hint:</b> shows the play that puts the most tiles from your rack on the table, rearranging the table if that helps. <b>Apply hint</b> lays it out for you.</p>
+    </div>
+  </section>
+
+  <footer>
+    <p>Tile Rummy follows the general rules of tile rummy games. The search and its tests are in <code>solver.py</code> next to this page; this page carries a JavaScript copy of the same search.</p>
+  </footer>
+</main>
+
+<script>
+// ENGINE START: rules, tile set and solver. Mirrors solver.py; test_port.py runs this block against it.
+const KINDS = 52, HAND = 14, OPENING_POINTS = 30, JOKER_PENALTY = 30;
+
+function makeDeck() {
+  const tiles = [];
+  for (let copy = 0; copy < 2; copy++) for (let n = 1; n <= 13; n++) for (let c = 0; c < 4; c++)
+    tiles.push({ id: tiles.length, colour: c, number: n, joker: false });
+  for (let j = 0; j < 2; j++) tiles.push({ id: tiles.length, colour: null, number: null, joker: true });
+  return tiles;
+}
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffledDeck(seed) {
+  const deck = makeDeck(), rnd = mulberry32(seed);
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  return deck;
+}
+
+const kindOf = (t) => (t.number - 1) * 4 + t.colour;
+
+function setValue(tiles) {
+  const size = tiles.length, reals = tiles.filter((t) => !t.joker);
+  if (size < 3 || !reals.length) return null;
+  let best = null;
+  const nums = new Set(reals.map((t) => t.number));
+  const cols = new Set(reals.map((t) => t.colour));
+  if (size <= 4 && nums.size === 1 && cols.size === reals.length) best = reals[0].number * size;
+  if (size <= 13 && cols.size === 1 && nums.size === reals.length) {
+    const lo = Math.min(...nums), hi = Math.max(...nums), start = Math.min(lo, 14 - size);
+    if (start >= 1 && start + size - 1 >= hi) {
+      const v = (size * (2 * start + size - 1)) / 2;
+      best = best === null ? v : Math.max(best, v);
+    }
+  }
+  return best;
+}
+
+function rackPoints(rack) {
+  return rack.reduce((s, t) => s + (t.joker ? JOKER_PENALTY : t.number), 0);
+}
+
+// Lay a set out in reading order: a run by position with jokers in their places, a group by colour.
+function arrangeSet(tiles) {
+  const reals = tiles.filter((t) => !t.joker), jokers = tiles.filter((t) => t.joker), size = tiles.length;
+  const v = setValue(tiles);
+  if (v !== null) {
+    const nums = new Set(reals.map((t) => t.number)), cols = new Set(reals.map((t) => t.colour));
+    const group = size <= 4 && nums.size === 1 && cols.size === reals.length && reals[0].number * size === v;
+    if (!group) {
+      const start = Math.min(Math.min(...nums), 14 - size), at = new Map(reals.map((t) => [t.number, t]));
+      const out = [];
+      let ji = 0;
+      for (let p = start; p < start + size; p++) out.push(at.has(p) ? at.get(p) : jokers[ji++]);
+      return out;
+    }
+  }
+  return reals.slice().sort((a, b) => a.colour - b.colour || a.number - b.number).concat(jokers);
+}
+
+class BudgetExceeded extends Error {}
+
+const cmpKey = (a, b) => {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i] - b[i];
+  return a.length - b.length;
+};
+
+// Sets whose lowest real tile is kind k (see _options in solver.py).
+function options(k, free, jl) {
+  const n = (k >> 2) + 1, c = k & 3, out = [];
+  for (let lead = 0; lead <= Math.min(jl, n - 1); lead++) {
+    let usedJ = lead, m = n;
+    const slots = [];
+    for (;;) {
+      const length = lead + (m - n + 1);
+      for (let tail = 0; tail <= jl - usedJ; tail++) {
+        if (length + tail >= 3 && m + tail <= 13) {
+          const start = n - lead, end = m + tail;
+          out.push({ key: [1, lead, m, tail], slots: slots.slice(), value: ((start + end) * (end - start + 1)) / 2, jokers: usedJ + tail });
+        }
+      }
+      m++;
+      if (m > 13) break;
+      const km = (m - 1) * 4 + c;
+      if (free[km] > 0) slots.push(km);
+      else if (usedJ < jl) usedJ++;
+      else break;
+    }
+  }
+  const higher = [];
+  for (let cc = c + 1; cc < 4; cc++) if (free[(n - 1) * 4 + cc] > 0) higher.push(cc);
+  for (let mask = 0; mask < 1 << higher.length; mask++) {
+    const others = higher.filter((_, b) => (mask >> b) & 1), reals = 1 + others.length;
+    for (let js = 0; js <= Math.min(jl, 4 - reals); js++) {
+      if (reals + js >= 3 && reals + js <= 4) {
+        out.push({ key: [0, others.reduce((a, cc) => a | (1 << cc), 0), js], slots: others.map((cc) => (n - 1) * 4 + cc), value: n * (reals + js), jokers: js });
+      }
+    }
+  }
+  return out;
+}
+
+// Best legal arrangement of table + rack (see best_play in solver.py). Returns {sets, played}.
+function bestPlay(table, rack, opened, budget = 300000) {
+  if (!opened) table = [];
+  const T = new Array(KINDS).fill(0), R = new Array(KINDS).fill(0);
+  let TJ = 0, RJ = 0;
+  for (const t of table) t.joker ? TJ++ : T[kindOf(t)]++;
+  for (const t of rack) t.joker ? RJ++ : R[kindOf(t)]++;
+  const J = TJ + RJ, avail = T.map((x, k) => x + R[k]);
+  const memo = new Map();
+  let states = 0;
+  const sc = (tiles, face, points) => (opened ? [tiles, face] : [points, tiles]);
+  const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
+  const better = (a, b) => (a[0] !== b[0] ? a[0] > b[0] : a[1] > b[1]);
+
+  function walk(k, res, jused) {
+    while (k < KINDS && avail[k] === 0) k++;
+    const key = k + "|" + jused + "|" + res.slice(k).join("");
+    if (memo.has(key)) return memo.get(key);
+    if (++states > budget) throw new BudgetExceeded();
+    let out;
+    if (k === KINDS) out = jused < TJ ? null : { s: sc(jused - TJ, (jused - TJ) * JOKER_PENALTY, 0), plan: null };
+    else out = atKind(k, res, jused, null);
+    memo.set(key, out);
+    return out;
+  }
+
+  function atKind(k, res, jused, lastKey) {
+    const n = (k >> 2) + 1, usedHere = res[k];
+    let best = null;
+    if (usedHere >= T[k]) {
+      const r = walk(k + 1, res, jused);
+      if (r) {
+        const played = usedHere - T[k];
+        best = { s: add(r.s, sc(played, played * n, 0)), plan: r.plan };
+      }
+    }
+    if (usedHere < avail[k]) {
+      const free = avail.map((a, i) => a - res[i]);
+      free[k] -= 1;
+      for (const o of options(k, free, J - jused)) {
+        if (lastKey && cmpKey(o.key, lastKey) < 0) continue;
+        const nr = res.slice();
+        nr[k]++;
+        for (const s of o.slots) nr[s]++;
+        const r = atKind(k, nr, jused + o.jokers, o.key);
+        if (!r) continue;
+        const cand = { s: add(r.s, sc(0, 0, o.value)), plan: { k, o, next: r.plan } };
+        if (!best || better(cand.s, best.s)) best = cand;
+      }
+    }
+    return best;
+  }
+
+  const res = walk(0, new Array(KINDS).fill(0), 0);
+  if (!res || (!opened && res.s[0] < OPENING_POINTS)) return { sets: [], played: [] };
+  return realise(res.plan, table, rack);
+}
+
+function realise(plan, table, rack) {
+  const pools = new Map();
+  for (const t of table.concat(rack)) {
+    const k = t.joker ? "J" : kindOf(t);
+    if (!pools.has(k)) pools.set(k, []);
+    pools.get(k).push(t);
+  }
+  const used = new Set(), sets = [];
+  const take = (k) => { const t = pools.get(k).shift(); used.add(t.id); return t; };
+  for (let p = plan; p; p = p.next) {
+    const { k, o } = p, n = (k >> 2) + 1, c = k & 3;
+    let tiles;
+    if (o.key[0] === 0) {
+      tiles = [take(k), ...o.slots.map(take)];
+      for (let i = 0; i < o.jokers; i++) tiles.push(take("J"));
+    } else {
+      const [, lead, end, tail] = o.key, slots = new Set(o.slots);
+      tiles = [];
+      for (let i = 0; i < lead; i++) tiles.push(take("J"));
+      tiles.push(take(k));
+      for (let m = n + 1; m <= end; m++) {
+        const km = (m - 1) * 4 + c;
+        tiles.push(slots.has(km) ? take(km) : take("J"));
+      }
+      for (let i = 0; i < tail; i++) tiles.push(take("J"));
+    }
+    sets.push(tiles);
+  }
+  return { sets, played: rack.filter((t) => used.has(t.id)) };
+}
+
+// Add single rack tiles to the ends of table sets wherever they fit, until none fits.
+function layOff(sets, rack) {
+  sets = sets.map((s) => s.slice());
+  const left = rack.slice(), played = [];
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let i = 0; i < left.length; i++) {
+      const s = sets.find((s) => setValue(s.concat([left[i]])) !== null);
+      if (s) { s.push(left[i]); played.push(left[i]); left.splice(i, 1); i--; changed = true; }
+    }
+  }
+  return { sets, played };
+}
+
+// A computer player's move. sets: the table as a list of sets. Returns {sets, played, points} or null to draw.
+function computerMove(sets, rack, opened, level, budget = 300000) {
+  if (!opened) {
+    const r = bestPlay([], rack, false, budget);
+    if (!r.played.length) return null;
+    const points = r.sets.reduce((s, x) => s + setValue(x), 0);
+    return { sets: sets.concat(r.sets).map(arrangeSet), played: r.played, points };
+  }
+  if (level === "hard") {
+    try {
+      const r = bestPlay(sets.flat(), rack, true, budget);
+      return r.played.length ? { sets: r.sets.map(arrangeSet), played: r.played } : null;
+    } catch (e) {
+      if (!(e instanceof BudgetExceeded)) throw e;   // too big to search fully: fall back to medium
+    }
+  }
+  const own = bestPlay([], rack, true, budget);
+  let newSets = sets.concat(own.sets), played = own.played;
+  if (level !== "easy") {
+    const ids = new Set(played.map((t) => t.id));
+    const lo = layOff(newSets, rack.filter((t) => !ids.has(t.id)));
+    newSets = lo.sets;
+    played = played.concat(lo.played);
+  }
+  return played.length ? { sets: newSets.map(arrangeSet), played } : null;
+}
+// ENGINE END
+
+(() => {
+  document.getElementById("nojs").hidden = true;
+  const $ = (id) => document.getElementById(id);
+  const COLOUR_NAMES = ["black", "red", "blue", "green"], GLYPHS = ["●", "◆", "■", "▲"];
+  const SEATS = ["West", "North", "East"];
+  const AI_DELAY = 900, TURN_SECONDS = 60;
+
+  let S = null, timer = null, aiTimer = null, dragIds = null;
+
+  // ---------- game flow ----------
+
+  function newGame() {
+    const opponents = parseInt($("opponents").value, 10), level = $("level").value;
+    let seed = parseInt($("seed").value, 10);
+    if (!(seed >= 1 && seed <= 999999)) { seed = 1 + Math.floor(Math.random() * 999999); $("seed").value = seed; }
+    const players = [{ name: "You", human: true, rack: [], opened: false, score: 0 }];
+    for (let i = 0; i < opponents; i++) players.push({ name: SEATS[i], human: false, level, rack: [], opened: false, score: 0 });
+    S = { players, seed, round: 0, timerOn: $("timer").checked, log: [] };
+    newRound();
+  }
+
+  function newRound() {
+    S.round++;
+    const deck = shuffledDeck(S.seed * 100 + S.round);
+    S.players.forEach((p, i) => { p.rack = deck.slice(i * HAND, (i + 1) * HAND); p.opened = false; });
+    S.pool = deck.slice(S.players.length * HAND);
+    S.table = [];
+    S.turn = (S.round - 1) % S.players.length;
+    S.idle = 0;
+    S.over = false;
+    S.fresh = new Set();
+    S.hints = 0;
+    $("btn-next").hidden = true;
+    sortRack("colour");
+    note(`Round ${S.round}: ${S.players[S.turn].name === "You" ? "you go" : S.players[S.turn].name + " goes"} first.`);
+    say("");
+    startTurn();
+  }
+
+  function startTurn() {
+    clearInterval(timer); clearTimeout(aiTimer);
+    const p = S.players[S.turn];
+    S.snap = { table: S.table.map((s) => s.slice()), rack: p.rack.slice() };
+    S.sel = new Set();
+    S.hint = null;
+    if (!S.pool.length && S.idle >= S.players.length) return endRound(null);
+    if (p.human) {
+      S.left = TURN_SECONDS;
+      if (S.timerOn) timer = setInterval(tick, 1000);
+      if (!p.opened) say(S.table.length ? "Open with at least 30 points from your rack, or draw a tile." : "Your turn. Open with sets from your rack worth at least 30 points, or draw a tile.");
+    } else {
+      aiTimer = setTimeout(computerTurn, AI_DELAY);
+    }
+    render();
+  }
+
+  function tick() {
+    S.left--;
+    if (S.left <= 0) {
+      clearInterval(timer);
+      drawAndEnd("Time's up: the table is back as it was, and you drew a tile.");
+      return;
+    }
+    renderClock();
+  }
+
+  function computerTurn() {
+    const p = S.players[S.turn];
+    const move = computerMove(S.table, p.rack, p.opened, p.level);
+    if (move) {
+      const ids = new Set(move.played.map((t) => t.id));
+      p.rack = p.rack.filter((t) => !ids.has(t.id));
+      S.table = move.sets;
+      S.fresh = ids;
+      S.idle = 0;
+      const opening = !p.opened;
+      p.opened = true;
+      note(`${p.name} played ${tileWords(move.played)}${opening ? ` to open with ${move.points} points` : ""}.`);
+      if (!p.rack.length) return endRound(S.turn);
+    } else if (S.pool.length) {
+      p.rack.push(S.pool.pop());
+      S.idle = 0;
+      note(`${p.name} drew a tile.`);
+    } else {
+      S.idle++;
+      note(`${p.name} passed: the pool is empty.`);
+    }
+    nextTurn();
+  }
+
+  function nextTurn() {
+    S.turn = (S.turn + 1) % S.players.length;
+    startTurn();
+  }
+
+  function human() { return S.players[0]; }
+  const myTurn = () => S && !S.over && S.turn === 0;
+
+  function resetTurn() {
+    S.table = S.snap.table.map((s) => s.slice());
+    human().rack = S.snap.rack.slice();
+    S.sel = new Set();
+  }
+
+  function drawAndEnd(msg) {
+    resetTurn();
+    S.fresh = new Set();
+    if (S.pool.length) {
+      const t = S.pool.pop();
+      human().rack.push(t);
+      S.fresh = new Set([t.id]);
+      S.idle = 0;
+      note(`You drew ${tileWords([t])}.`);
+      say(msg || `You drew ${tileWords([t])}.`);
+    } else {
+      S.idle++;
+      note("You passed: the pool is empty.");
+      say(msg || "The pool is empty, so you passed.");
+    }
+    nextTurn();
+  }
+
+  // What stands between the human and pressing Done.
+  function turnCheck() {
+    const p = human(), startIds = new Set(S.snap.rack.map((t) => t.id)), nowIds = new Set(p.rack.map((t) => t.id));
+    const played = S.snap.rack.filter((t) => !nowIds.has(t.id));
+    if (!played.length) return { ok: false, why: "Select tiles in your rack, then click a set or New set." };
+    const bad = S.table.filter((s) => setValue(s) === null).length;
+    if (bad) return { ok: false, why: `${bad} ${bad === 1 ? "set is" : "sets are"} not valid yet.` };
+    if (!p.opened) {
+      const fresh = S.table.filter((s) => s.some((t) => startIds.has(t.id)));
+      if (fresh.some((s) => s.some((t) => !startIds.has(t.id)))) return { ok: false, why: "An opening must be new sets from your own rack." };
+      const pts = fresh.reduce((a, s) => a + setValue(s), 0);
+      if (pts < OPENING_POINTS) return { ok: false, why: `Your opening is worth ${pts} points; it needs ${OPENING_POINTS}.` };
+      return { ok: true, why: `Ready: ${played.length} ${played.length === 1 ? "tile" : "tiles"}, ${pts} points to open.` };
+    }
+    return { ok: true, why: `Ready: ${played.length} ${played.length === 1 ? "tile" : "tiles"} from your rack.` };
+  }
+
+  function done() {
+    if (!myTurn()) return;
+    const c = turnCheck();
+    if (!c.ok) return say(c.why, true);
+    clearInterval(timer);
+    const p = human(), nowIds = new Set(p.rack.map((t) => t.id));
+    const played = S.snap.rack.filter((t) => !nowIds.has(t.id));
+    const opening = !p.opened;
+    p.opened = true;
+    S.table = S.table.map(arrangeSet);
+    S.fresh = new Set();
+    S.idle = 0;
+    note(`You played ${tileWords(played)}${opening ? " and opened" : ""}.`);
+    say("");
+    if (!p.rack.length) return endRound(0);
+    nextTurn();
+  }
+
+  function endRound(winner) {
+    clearInterval(timer); clearTimeout(aiTimer);
+    S.over = true;
+    const pts = S.players.map((p) => rackPoints(p.rack));
+    if (winner === null) winner = pts.indexOf(Math.min(...pts));
+    let gain = 0;
+    S.players.forEach((p, i) => { if (i !== winner) { p.score -= pts[i]; gain += pts[i]; } });
+    S.players[winner].score += gain;
+    const w = S.players[winner];
+    const how = w.rack.length ? "has the lowest rack once the pool ran out" : "emptied their rack";
+    const msg = winner === 0 ? `You win round ${S.round} and gain ${gain} points.` : `${w.name} ${how} and wins round ${S.round}.`;
+    note(msg);
+    say(msg);
+    $("btn-next").hidden = false;
+    render();
+  }
+
+  // ---------- moving tiles ----------
+
+  function locate(id) {
+    const p = human();
+    const r = p.rack.findIndex((t) => t.id === id);
+    if (r >= 0) return { where: "rack", tile: p.rack[r] };
+    for (let i = 0; i < S.table.length; i++) {
+      const j = S.table[i].findIndex((t) => t.id === id);
+      if (j >= 0) return { where: "table", set: i, tile: S.table[i][j] };
+    }
+    return null;
+  }
+
+  const startTableIds = () => new Set(S.snap.table.flat().map((t) => t.id));
+  const startRackIds = () => new Set(S.snap.rack.map((t) => t.id));
+
+  // Before opening, tiles that were on the table at the start of the turn are out of bounds.
+  function movable(id) {
+    return human().opened || !startTableIds().has(id);
+  }
+
+  function pull(ids) {
+    const p = human(), tiles = [];
+    for (const id of ids) {
+      const at = locate(id);
+      if (!at) continue;
+      tiles.push(at.tile);
+      if (at.where === "rack") p.rack = p.rack.filter((t) => t.id !== id);
+      else S.table[at.set] = S.table[at.set].filter((t) => t.id !== id);
+    }
+    return tiles;
+  }
+
+  function moveTo(target, ids) {
+    if (!myTurn()) return;
+    ids = [...(ids || S.sel)];
+    if (!ids.length) return;
+    const p = human();
+    if (target === "rack") {
+      const mine = startRackIds(), back = ids.filter((id) => mine.has(id) && locate(id).where === "table");
+      if (back.length < ids.filter((id) => locate(id).where === "table").length) say("Tiles that were on the table stay on the table.", true);
+      p.rack.push(...pull(back));
+    } else {
+      if (!p.opened && target !== "new") {
+        const old = startTableIds();
+        if (S.table[target].some((t) => old.has(t.id))) { say("Until you open, play only new sets: you can't add to sets already on the table.", true); S.sel = new Set(); return render(); }
+      }
+      const keep = target === "new" ? null : S.table[target];
+      const tiles = pull(ids);
+      if (keep) keep.push(...tiles); else S.table.push(tiles);
+      S.table = S.table.filter((s) => s.length).map(arrangeSet);
+      say("");
+    }
+    S.table = S.table.filter((s) => s.length);
+    S.sel = new Set();
+    S.fresh = new Set();
+    render();
+  }
+
+  function toggle(id) {
+    if (!myTurn()) return;
+    if (!movable(id)) return say("Until you open, the tiles already on the table are out of bounds.", true);
+    S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id);
+    render();
+  }
+
+  function sortRack(how) {
+    const p = S.players[0];
+    const key = how === "colour" ? (t) => (t.joker ? 999 : t.colour * 20 + t.number) : (t) => (t.joker ? 999 : t.number * 4 + t.colour);
+    p.rack.sort((a, b) => key(a) - key(b));
+  }
+
+  // ---------- hints ----------
+
+  function hint() {
+    if (!myTurn()) return;
+    const p = human();
+    S.hints++;
+    const move = computerMove(S.snap.table, S.snap.rack, p.opened, "hard", 400000);
+    if (!move) {
+      S.hint = null;
+      say(p.opened ? "No tile from your rack fits, even rearranging the table. Draw a tile." : `No sets in your rack reach ${OPENING_POINTS} points yet. Draw a tile.`);
+    } else {
+      S.hint = move;
+      const extra = p.opened && move.sets.length && !sameTable(move, S.snap.table) ? ", rearranging the table" : "";
+      say(`You can play ${move.played.length} ${move.played.length === 1 ? "tile" : "tiles"}: ${tileWords(move.played)}${move.points ? `, opening with ${move.points} points` : extra}. They are outlined in your rack.`);
+    }
+    render();
+  }
+
+  function sameTable(move, table) {
+    return table.every((s) => move.sets.some((m) => s.every((t) => m.includes(t))));
+  }
+
+  function applyHint() {
+    if (!myTurn() || !S.hint) return;
+    const ids = new Set(S.hint.played.map((t) => t.id));
+    S.table = S.hint.sets.map((s) => s.slice());
+    human().rack = S.snap.rack.filter((t) => !ids.has(t.id));
+    S.fresh = ids;
+    S.hint = null;
+    S.sel = new Set();
+    say("The hint is laid out. Press Done to play it, or Reset turn to undo.");
+    render();
+  }
+
+  // ---------- rendering ----------
+
+  function tileWords(tiles) {
+    return tiles.map((t) => (t.joker ? "joker" : `${COLOUR_NAMES[t.colour]} ${t.number}`)).join(", ");
+  }
+
+  function tileEl(t, { locked = false } = {}) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "tile" + (t.joker ? " joker" : " c" + t.colour) + (locked ? " locked" : "");
+    if (S.fresh.has(t.id)) b.classList.add("fresh");
+    if (S.hint && S.hint.played.some((h) => h.id === t.id) && locate(t.id)?.where === "rack") b.classList.add("hinted");
+    b.dataset.id = t.id;
+    b.setAttribute("aria-label", t.joker ? "joker" : `${COLOUR_NAMES[t.colour]} ${t.number}`);
+    b.setAttribute("aria-pressed", S.sel.has(t.id) ? "true" : "false");
+    b.innerHTML = t.joker ? `<span class="n">★</span><span class="g">joker</span>` : `<span class="n">${t.number}</span><span class="g">${GLYPHS[t.colour]}</span>`;
+    b.draggable = myTurn() && !locked;
+    b.addEventListener("click", (e) => { e.stopPropagation(); toggle(t.id); });
+    b.addEventListener("dragstart", (e) => {
+      if (!S.sel.has(t.id)) S.sel = new Set([t.id]);
+      dragIds = [...S.sel];
+      e.dataTransfer.setData("text/plain", String(t.id));
+      e.dataTransfer.effectAllowed = "move";
+    });
+    b.addEventListener("dragend", () => { dragIds = null; document.querySelectorAll(".over").forEach((x) => x.classList.remove("over")); });
+    return b;
+  }
+
+  function dropTarget(el, target) {
+    el.addEventListener("dragover", (e) => { if (dragIds) { e.preventDefault(); el.classList.add("over"); } });
+    el.addEventListener("dragleave", () => el.classList.remove("over"));
+    el.addEventListener("drop", (e) => { e.preventDefault(); el.classList.remove("over"); if (dragIds) moveTo(target, dragIds); dragIds = null; });
+  }
+
+  function render() {
+    // opponents
+    const seats = $("seats");
+    seats.innerHTML = "";
+    S.players.forEach((p, i) => {
+      if (p.human) return;
+      const d = document.createElement("div");
+      d.className = "seat" + (S.turn === i && !S.over ? " now" : "");
+      const state = S.over ? `${rackPoints(p.rack)} points left` : S.turn === i ? "thinking…" : p.opened ? "has opened" : "not opened yet";
+      d.innerHTML = `<span class="who">${p.name}</span><span class="big">${p.rack.length}</span><span class="what">tiles · ${state}</span>`;
+      seats.appendChild(d);
+    });
+
+    // table
+    const table = $("table");
+    table.innerHTML = "";
+    const old = startTableIds(), locked = myTurn() && !human().opened;
+    S.table.forEach((set, i) => {
+      const d = document.createElement("div");
+      const v = setValue(set);
+      d.className = "set" + (v === null ? " bad" : "") + (myTurn() ? " target" : "");
+      d.setAttribute("role", "group");
+      const row = document.createElement("div");
+      row.className = "tiles";
+      set.forEach((t) => row.appendChild(tileEl(t, { locked: locked && old.has(t.id) })));
+      const tag = document.createElement("span");
+      tag.className = "tag";
+      tag.textContent = v === null ? (set.length < 3 ? "needs 3 tiles" : "not a set") : `${v} points`;
+      d.setAttribute("aria-label", `Set ${i + 1}: ${tileWords(set)}${v === null ? ", not valid" : ""}`);
+      d.append(row, tag);
+      d.addEventListener("click", () => moveTo(i));
+      if (myTurn()) dropTarget(d, i);
+      table.appendChild(d);
+    });
+    if (myTurn()) {
+      const n = document.createElement("button");
+      n.type = "button";
+      n.className = "newset";
+      n.textContent = "+ New set";
+      n.addEventListener("click", () => moveTo("new"));
+      dropTarget(n, "new");
+      table.appendChild(n);
+    } else if (!S.table.length) {
+      const e = document.createElement("span");
+      e.className = "empty";
+      e.textContent = "The table is empty.";
+      table.appendChild(e);
+    }
+    const nTiles = S.table.reduce((a, s) => a + s.length, 0);
+    $("table-sub").textContent = S.table.length ? `${S.table.length} sets, ${nTiles} tiles` : "";
+
+    // rack
+    const rack = $("rack");
+    rack.innerHTML = "";
+    human().rack.forEach((t) => rack.appendChild(tileEl(t)));
+
+    // controls
+    const mine = myTurn();
+    const c = mine ? turnCheck() : null;
+    $("check").textContent = mine ? c.why : S.over ? "" : `${S.players[S.turn].name} is playing…`;
+    $("check").className = "check" + (c && c.ok ? " ok" : "");
+    $("btn-done").disabled = !mine || !c.ok;
+    $("btn-draw").disabled = !mine;
+    $("btn-draw").textContent = S.pool.length ? "Draw a tile" : "Pass";
+    $("btn-reset").disabled = !mine;
+    $("btn-hint").disabled = !mine;
+    $("btn-apply").hidden = !(mine && S.hint);
+
+    // side
+    $("pool").textContent = S.pool.length;
+    $("round").textContent = S.round;
+    renderClock();
+    const tb = $("scores");
+    tb.innerHTML = "";
+    S.players.forEach((p) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td>${p.name}</td><td class="num">${p.rack.length}</td><td class="num">${p.score}</td>`;
+      tb.appendChild(tr);
+    });
+    const log = $("log");
+    log.innerHTML = "";
+    S.log.slice(0, 12).forEach((m) => { const li = document.createElement("li"); li.textContent = m; log.appendChild(li); });
+  }
+
+  function renderClock() {
+    const el = $("clock");
+    if (!S.timerOn || !myTurn()) { el.textContent = "–"; el.className = "big"; return; }
+    el.textContent = `${Math.floor(S.left / 60)}:${String(S.left % 60).padStart(2, "0")}`;
+    el.className = "big" + (S.left <= 10 ? " warn" : "");
+  }
+
+  function say(msg, bad = false) {
+    $("message").textContent = msg;
+    $("message").className = "message" + (bad ? " bad" : "");
+  }
+
+  function note(msg) { S.log.unshift(msg); }
+
+  // ---------- wiring ----------
+
+  $("btn-done").addEventListener("click", done);
+  $("btn-draw").addEventListener("click", () => myTurn() && drawAndEnd());
+  $("btn-reset").addEventListener("click", () => { if (myTurn()) { resetTurn(); say("The table is back as it was at the start of your turn."); render(); } });
+  $("btn-hint").addEventListener("click", hint);
+  $("btn-apply").addEventListener("click", applyHint);
+  $("btn-next").addEventListener("click", newRound);
+  $("btn-sort-colour").addEventListener("click", () => { sortRack("colour"); render(); });
+  $("btn-sort-number").addEventListener("click", () => { sortRack("number"); render(); });
+  $("rack").addEventListener("click", () => moveTo("rack"));
+  dropTarget($("rack"), "rack");
+  // a new game deals a fresh number unless you typed one
+  $("settings").addEventListener("submit", (e) => { e.preventDefault(); if (S && parseInt($("seed").value, 10) === S.seed) $("seed").value = ""; newGame(); });
+  $("timer").addEventListener("change", () => {
+    if (!S) return;
+    S.timerOn = $("timer").checked;
+    clearInterval(timer);
+    if (S.timerOn && myTurn()) { S.left = TURN_SECONDS; timer = setInterval(tick, 1000); }
+    renderClock();
+  });
+  const fromUrl = new URLSearchParams(location.search).get("deal");
+  if (fromUrl) $("seed").value = fromUrl;
+  newGame();
+})();
+</script>
+</body>
+</html>
