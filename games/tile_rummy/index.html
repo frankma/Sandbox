@@ -98,7 +98,7 @@ main { max-width: 1180px; margin-inline: auto; display: grid; gap: 22px; }
 header { display: grid; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 14px; }
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; align-items: start; }
 @media (max-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr); } }
-.play { display: grid; gap: 18px; min-width: 0; }
+.play { display: grid; gap: 18px; min-width: 0; position: relative; }
 aside { display: grid; gap: 22px; align-content: start; min-width: 0; }
 h2 { font-size: 18px; border-top: 1px solid var(--line); padding-top: 8px; }
 .sub { font: 400 14px/1.5 var(--sans); color: var(--muted); }
@@ -135,6 +135,20 @@ h2 { font-size: 18px; border-top: 1px solid var(--line); padding-top: 8px; }
 .tile.locked:hover { border-color: var(--line); }
 .tile.fresh::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: 3px; height: 2px; background: var(--beni); }
 .tile.hinted { outline: 2px dashed var(--beni); outline-offset: 1px; }
+/* hint preview: a dashed ghost marks where a rack tile goes, and an arrow runs to it from the rack */
+.tile.ghost { border: 1.5px dashed var(--beni); background: transparent; cursor: default; }
+.tile.ghost:hover { border-color: var(--beni); }
+.set.preview { cursor: default; }
+.set .tag b { color: var(--beni); font-weight: 700; }
+svg.arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 2; }
+svg.arrows path.halo { fill: none; stroke: var(--bg); stroke-width: 5; }
+svg.arrows path.a { fill: none; stroke: var(--beni); stroke-width: 1.5; stroke-opacity: 0.85; }
+svg.arrows.focus path.a, svg.arrows.focus path.halo { opacity: 0.12; }
+svg.arrows.focus .on path.a, svg.arrows.focus .on path.halo { opacity: 1; }
+svg.arrows.focus .on path.a { stroke-width: 2.5; }
+.tile .badge { position: absolute; top: -7px; right: -7px; min-width: 15px; height: 15px; padding: 0 2px; box-sizing: border-box;
+  display: grid; place-items: center; background: var(--beni); color: var(--bg); font: 700 10px/1 var(--sans); z-index: 3; }
+svg.arrows marker path { fill: var(--beni); }
 @media (max-width: 520px) { .tile { --w: 30px; font-size: 15px; } .tile .g { font-size: 8px; } }
 @media (prefers-reduced-motion: no-preference) { .tile { transition: transform 0.12s; } }
 
@@ -202,7 +216,8 @@ footer { margin-top: 12px; }
   </header>
 
   <div class="layout">
-    <div class="play">
+    <div class="play" id="play">
+      <svg class="arrows" id="arrows" aria-hidden="true"></svg>
       <p class="nojs" id="nojs"><b>The game is not running.</b> This screen is probably a preview that does not run scripts. Open the page in a browser.</p>
 
       <div class="seats" id="seats"></div>
@@ -295,7 +310,7 @@ footer { margin-top: 12px; }
       <p><b>Your turn:</b> select tiles, then click a set to add them, <b>New set</b> to start one, or your rack to take back tiles you played this turn. On a computer you can also drag tiles. Once you have opened, you may split, join and rearrange any sets on the table. Press <b>Done</b> when every set is valid and you have played at least one tile, or <b>Draw a tile</b> to put the table back and end your turn. Table tiles, jokers included, never go back to a rack.</p>
       <p><b>Timer:</b> if the minute runs out, the table goes back to how it was and you draw a tile.</p>
       <p><b>Winning:</b> the first to empty their rack wins the round. Everyone else loses the points left on their rack (a joker costs 30) and the winner gains their total. If the pool runs out and a full round passes with no play, the lowest rack wins.</p>
-      <p><b>Hint:</b> shows the play that puts the most tiles from your rack on the table, rearranging the table if that helps. <b>Play hint</b> plays it for you and ends your turn. When there is nothing to play, the hint's button draws a tile instead.</p>
+      <p><b>Hint:</b> shows the play that puts the most tiles from your rack on the table, rearranging the table if that helps. While a hint shows, the table shows the result: dashed tiles mark where your rack tiles go, with an arrow from each one, and the label under each set says whether it is new, added to, or rearranged. <b>Play hint</b> plays it for you and ends your turn; clicking any tile closes the hint. When there is nothing to play, the hint's button draws a tile instead.</p>
     </div>
   </section>
 
@@ -565,7 +580,7 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
   const SEATS = ["West", "North", "East"];
   const AI_DELAY = 900, TURN_SECONDS = 60;
 
-  let S = null, timer = null, aiTimer = null, dragIds = null;
+  let S = null, timer = null, aiTimer = null, dragIds = null, numbers = new Map();
 
   // ---------- game flow ----------
 
@@ -791,8 +806,23 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
     render();
   }
 
+  const previewing = () => myTurn() && S.hint && !S.hint.draw;
+
+  // In a preview, number the hint's tiles left to right as they sit in the rack, to pair each with its spot.
+  function hintNumbers() {
+    if (!previewing()) return new Map();
+    const ids = new Set(S.hint.played.map((t) => t.id));
+    return new Map(human().rack.filter((t) => ids.has(t.id)).map((t, i) => [t.id, i + 1]));
+  }
+
+  function closeHint() {
+    S.hint = null;
+    say("");
+  }
+
   function toggle(id) {
     if (!myTurn()) return;
+    if (previewing()) closeHint();     // touching a tile ends the preview; the click then selects as usual
     if (!movable(id)) return say("Until you open, the tiles already on the table are out of bounds.", true);
     S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id);
     render();
@@ -810,15 +840,21 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
     if (!myTurn()) return;
     const p = human();
     S.hints++;
+    // the hint is worked out from the table as it was at the start of the turn, so put back any moves first
+    const ids = (sets) => JSON.stringify(sets.map((x) => x.map((t) => t.id)));
+    const rackIds = (rack) => rack.map((t) => t.id).sort((a, b) => a - b).join();   // sorting the rack is not a move
+    const moved = ids(S.table) !== ids(S.snap.table) || rackIds(p.rack) !== rackIds(S.snap.rack);
+    if (moved) resetTurn();
+    const back = moved ? "Your moves this turn were put back. " : "";
     const move = computerMove(S.snap.table, S.snap.rack, p.opened, "hard", 400000);
     if (!move) {
       S.hint = { draw: true };     // nothing to play: the hint's button draws instead
       const next = S.pool.length ? "Draw a tile" : "Pass, as the pool is empty";
-      say(p.opened ? `No tile from your rack fits, even rearranging the table. ${next}.` : `No sets in your rack reach ${OPENING_POINTS} points yet. ${next}.`);
+      say(back + (p.opened ? `No tile from your rack fits, even rearranging the table. ${next}.` : `No sets in your rack reach ${OPENING_POINTS} points yet. ${next}.`));
     } else {
       S.hint = move;
       const extra = p.opened && move.sets.length && !sameTable(move, S.snap.table) ? ", rearranging the table" : "";
-      say(`You can play ${move.played.length} ${move.played.length === 1 ? "tile" : "tiles"}: ${tileWords(move.played)}${move.points ? `, opening with ${move.points} points` : extra}. They are outlined in your rack; Play hint plays them.`);
+      say(`${back}You can play ${move.played.length} ${move.played.length === 1 ? "tile" : "tiles"}${move.points ? `, opening with ${move.points} points` : extra}. The table shows the result: each arrow runs from a numbered tile in your rack to its dashed spot with the same number. Play hint plays it; click any tile to close the hint and play yourself.`);
     }
     render();
   }
@@ -846,17 +882,23 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
     return tiles.map((t) => (t.joker ? "joker" : `${COLOUR_NAMES[t.colour]} ${t.number}`)).join(", ");
   }
 
-  function tileEl(t, { locked = false } = {}) {
+  function tileEl(t, { locked = false, ghost = false } = {}) {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = "tile" + (t.joker ? " joker" : " c" + t.colour) + (locked ? " locked" : "");
+    b.className = "tile" + (t.joker ? " joker" : " c" + t.colour) + (locked ? " locked" : "") + (ghost ? " ghost" : "");
     if (S.fresh.has(t.id)) b.classList.add("fresh");
-    if (S.hint && !S.hint.draw && S.hint.played.some((h) => h.id === t.id) && locate(t.id)?.where === "rack") b.classList.add("hinted");
-    b.dataset.id = t.id;
-    b.setAttribute("aria-label", t.joker ? "joker" : `${COLOUR_NAMES[t.colour]} ${t.number}`);
+    if (!ghost && S.hint && !S.hint.draw && S.hint.played.some((h) => h.id === t.id) && locate(t.id)?.where === "rack") b.classList.add("hinted");
+    if (ghost) b.dataset.ghost = t.id; else b.dataset.id = t.id;
+    b.setAttribute("aria-label", (t.joker ? "joker" : `${COLOUR_NAMES[t.colour]} ${t.number}`) + (ghost ? ", goes here from your rack" : ""));
     b.setAttribute("aria-pressed", S.sel.has(t.id) ? "true" : "false");
     b.innerHTML = t.joker ? `<span class="n">★</span><span class="g">joker</span>` : `<span class="n">${t.number}</span><span class="g">${GLYPHS[t.colour]}</span>`;
-    b.draggable = myTurn() && !locked;
+    const no = numbers.get(t.id);
+    if (no && (ghost || locate(t.id)?.where === "rack")) {
+      b.insertAdjacentHTML("beforeend", `<span class="badge" aria-hidden="true">${no}</span>`);
+      b.addEventListener("mouseenter", () => focusArrow(t.id));
+      b.addEventListener("mouseleave", () => focusArrow(null));
+    }
+    b.draggable = myTurn() && !locked && !previewing();
     b.addEventListener("click", (e) => { e.stopPropagation(); toggle(t.id); });
     b.addEventListener("dragstart", (e) => {
       if (!S.sel.has(t.id)) S.sel = new Set([t.id]);
@@ -875,6 +917,7 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
   }
 
   function render() {
+    numbers = hintNumbers();
     // opponents
     const seats = $("seats");
     seats.innerHTML = "";
@@ -890,25 +933,28 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
     // table
     const table = $("table");
     table.innerHTML = "";
-    const old = startTableIds(), locked = myTurn() && !human().opened;
-    S.table.forEach((set, i) => {
+    const old = startTableIds(), locked = myTurn() && !human().opened, preview = previewing();
+    const shown = preview ? S.hint.sets : S.table;
+    const fromRack = preview ? new Set(S.hint.played.map((t) => t.id)) : new Set();
+    shown.forEach((set, i) => {
       const d = document.createElement("div");
       const v = setValue(set);
-      d.className = "set" + (v === null ? " bad" : "") + (myTurn() ? " target" : "");
+      d.className = "set" + (v === null ? " bad" : "") + (preview ? " preview" : myTurn() ? " target" : "");
       d.setAttribute("role", "group");
       const row = document.createElement("div");
       row.className = "tiles";
-      set.forEach((t) => row.appendChild(tileEl(t, { locked: locked && old.has(t.id) })));
+      set.forEach((t) => row.appendChild(tileEl(t, { locked: locked && old.has(t.id), ghost: fromRack.has(t.id) })));
       const tag = document.createElement("span");
       tag.className = "tag";
-      tag.textContent = v === null ? (set.length < 3 ? "needs 3 tiles" : "not a set") : `${v} points`;
+      if (preview) tag.innerHTML = previewTag(set, fromRack, v);
+      else tag.textContent = v === null ? (set.length < 3 ? "needs 3 tiles" : "not a set") : `${v} points`;
       d.setAttribute("aria-label", `Set ${i + 1}: ${tileWords(set)}${v === null ? ", not valid" : ""}`);
       d.append(row, tag);
-      d.addEventListener("click", () => moveTo(i));
-      if (myTurn()) dropTarget(d, i);
+      d.addEventListener("click", () => { if (preview) { closeHint(); render(); } else moveTo(i); });
+      if (myTurn() && !preview) dropTarget(d, i);
       table.appendChild(d);
     });
-    if (myTurn()) {
+    if (myTurn() && !preview) {
       const n = document.createElement("button");
       n.type = "button";
       n.className = "newset";
@@ -923,7 +969,7 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
       table.appendChild(e);
     }
     const nTiles = S.table.reduce((a, s) => a + s.length, 0);
-    $("table-sub").textContent = S.table.length ? `${S.table.length} sets, ${nTiles} tiles` : "";
+    $("table-sub").textContent = preview ? "Hint: the table after Play hint" : S.table.length ? `${S.table.length} sets, ${nTiles} tiles` : "";
 
     // rack
     const rack = $("rack");
@@ -957,6 +1003,55 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
     const log = $("log");
     log.innerHTML = "";
     S.log.slice(0, 12).forEach((m) => { const li = document.createElement("li"); li.textContent = m; log.appendChild(li); });
+    drawArrows();
+  }
+
+  // What happens to a set in the hint: a new set, an old set with tiles added, or one rebuilt from other sets.
+  function previewTag(set, fromRack, v) {
+    const added = set.filter((t) => fromRack.has(t.id)).length, kept = set.filter((t) => !fromRack.has(t.id));
+    const points = `${v} points`;
+    if (!kept.length) return `<b>new set</b> · ${points}`;
+    const before = S.snap.table.find((s) => s.includes(kept[0]));
+    const same = before && before.length === kept.length && kept.every((t) => before.includes(t));
+    if (same && !added) return points;
+    if (same) return `<b>+${added} from your rack</b> · ${points}`;
+    return `<b>rearranged</b>${added ? ` · +${added}` : ""} · ${points}`;
+  }
+
+  // In a hint preview, draw an arrow from each rack tile to its dashed spot on the table.
+  function drawArrows() {
+    const svg = $("arrows");
+    svg.innerHTML = "";
+    if (!S || !previewing()) return;
+    const box = $("play").getBoundingClientRect();
+    const NS = "http://www.w3.org/2000/svg";
+    svg.innerHTML = '<defs><marker id="arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker></defs>';
+    for (const t of S.hint.played) {
+      const from = $("rack").querySelector(`[data-id="${t.id}"]`), to = $("table").querySelector(`[data-ghost="${t.id}"]`);
+      if (!from || !to) continue;
+      const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+      const x1 = a.left + a.width / 2 - box.left, y1 = a.top - box.top - 3;
+      const x2 = b.left + b.width / 2 - box.left, y2 = b.bottom - box.top + 4;
+      const lift = Math.max(30, Math.abs(y1 - y2) / 2);
+      const d = `M${x1},${y1} C${x1},${y1 - lift} ${x2},${y2 + lift} ${x2},${y2}`;
+      const g = document.createElementNS(NS, "g");
+      g.dataset.for = t.id;
+      for (const cls of ["halo", "a"]) {      // a paper-coloured halo keeps crossing arrows apart
+        const path = document.createElementNS(NS, "path");
+        path.setAttribute("class", cls);
+        path.setAttribute("d", d);
+        if (cls === "a") path.setAttribute("marker-end", "url(#arrowhead)");
+        g.appendChild(path);
+      }
+      svg.appendChild(g);
+    }
+  }
+
+  // Hovering a numbered tile, in the rack or on the table, picks out its arrow.
+  function focusArrow(id) {
+    const svg = $("arrows");
+    svg.classList.toggle("focus", id !== null);
+    svg.querySelectorAll("g").forEach((g) => g.classList.toggle("on", String(id) === g.dataset.for));
   }
 
   function renderClock() {
@@ -975,6 +1070,7 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
 
   // ---------- wiring ----------
 
+  addEventListener("resize", drawArrows);
   $("btn-done").addEventListener("click", done);
   $("btn-draw").addEventListener("click", () => myTurn() && drawAndEnd());
   $("btn-reset").addEventListener("click", () => { if (myTurn()) { resetTurn(); say("The table is back as it was at the start of your turn."); render(); } });
