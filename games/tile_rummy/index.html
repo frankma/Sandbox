@@ -232,7 +232,7 @@ footer { margin-top: 12px; }
           <button type="button" id="btn-reset">Reset turn</button>
           <span class="spacer"></span>
           <button type="button" id="btn-hint">Hint</button>
-          <button type="button" id="btn-apply" hidden>Apply hint</button>
+          <button type="button" class="primary" id="btn-apply" hidden>Play hint</button>
         </div>
       </section>
     </div>
@@ -295,7 +295,7 @@ footer { margin-top: 12px; }
       <p><b>Your turn:</b> select tiles, then click a set to add them, <b>New set</b> to start one, or your rack to take back tiles you played this turn. On a computer you can also drag tiles. Once you have opened, you may split, join and rearrange any sets on the table. Press <b>Done</b> when every set is valid and you have played at least one tile, or <b>Draw a tile</b> to put the table back and end your turn. Table tiles, jokers included, never go back to a rack.</p>
       <p><b>Timer:</b> if the minute runs out, the table goes back to how it was and you draw a tile.</p>
       <p><b>Winning:</b> the first to empty their rack wins the round. Everyone else loses the points left on their rack (a joker costs 30) and the winner gains their total. If the pool runs out and a full round passes with no play, the lowest rack wins.</p>
-      <p><b>Hint:</b> shows the play that puts the most tiles from your rack on the table, rearranging the table if that helps. <b>Apply hint</b> lays it out for you.</p>
+      <p><b>Hint:</b> shows the play that puts the most tiles from your rack on the table, rearranging the table if that helps. <b>Play hint</b> plays it for you and ends your turn. When there is nothing to play, the hint's button draws a tile instead.</p>
     </div>
   </section>
 
@@ -812,12 +812,13 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
     S.hints++;
     const move = computerMove(S.snap.table, S.snap.rack, p.opened, "hard", 400000);
     if (!move) {
-      S.hint = null;
-      say(p.opened ? "No tile from your rack fits, even rearranging the table. Draw a tile." : `No sets in your rack reach ${OPENING_POINTS} points yet. Draw a tile.`);
+      S.hint = { draw: true };     // nothing to play: the hint's button draws instead
+      const next = S.pool.length ? "Draw a tile" : "Pass, as the pool is empty";
+      say(p.opened ? `No tile from your rack fits, even rearranging the table. ${next}.` : `No sets in your rack reach ${OPENING_POINTS} points yet. ${next}.`);
     } else {
       S.hint = move;
       const extra = p.opened && move.sets.length && !sameTable(move, S.snap.table) ? ", rearranging the table" : "";
-      say(`You can play ${move.played.length} ${move.played.length === 1 ? "tile" : "tiles"}: ${tileWords(move.played)}${move.points ? `, opening with ${move.points} points` : extra}. They are outlined in your rack.`);
+      say(`You can play ${move.played.length} ${move.played.length === 1 ? "tile" : "tiles"}: ${tileWords(move.played)}${move.points ? `, opening with ${move.points} points` : extra}. They are outlined in your rack; Play hint plays them.`);
     }
     render();
   }
@@ -826,16 +827,17 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
     return table.every((s) => move.sets.some((m) => s.every((t) => m.includes(t))));
   }
 
+  // Carry out the hint in one step: play its move and end the turn, or draw a tile when the hint is to draw.
   function applyHint() {
     if (!myTurn() || !S.hint) return;
+    if (S.hint.draw) { S.hint = null; return drawAndEnd(); }
     const ids = new Set(S.hint.played.map((t) => t.id));
     S.table = S.hint.sets.map((s) => s.slice());
     human().rack = S.snap.rack.filter((t) => !ids.has(t.id));
     S.fresh = ids;
     S.hint = null;
     S.sel = new Set();
-    say("The hint is laid out. Press Done to play it, or Reset turn to undo.");
-    render();
+    done();
   }
 
   // ---------- rendering ----------
@@ -849,7 +851,7 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
     b.type = "button";
     b.className = "tile" + (t.joker ? " joker" : " c" + t.colour) + (locked ? " locked" : "");
     if (S.fresh.has(t.id)) b.classList.add("fresh");
-    if (S.hint && S.hint.played.some((h) => h.id === t.id) && locate(t.id)?.where === "rack") b.classList.add("hinted");
+    if (S.hint && !S.hint.draw && S.hint.played.some((h) => h.id === t.id) && locate(t.id)?.where === "rack") b.classList.add("hinted");
     b.dataset.id = t.id;
     b.setAttribute("aria-label", t.joker ? "joker" : `${COLOUR_NAMES[t.colour]} ${t.number}`);
     b.setAttribute("aria-pressed", S.sel.has(t.id) ? "true" : "false");
@@ -939,6 +941,7 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
     $("btn-reset").disabled = !mine;
     $("btn-hint").disabled = !mine;
     $("btn-apply").hidden = !(mine && S.hint);
+    $("btn-apply").textContent = S.hint && S.hint.draw ? (S.pool.length ? "Draw a tile" : "Pass") : "Play hint";
 
     // side
     $("pool").textContent = S.pool.length;
