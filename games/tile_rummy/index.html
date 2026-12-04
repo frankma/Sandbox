@@ -174,7 +174,8 @@ svg.arrows marker path { fill: var(--beni); }
 .rack { display: flex; flex-wrap: wrap; gap: 4px; min-height: 70px; padding: 12px 0; border-block: 1px solid var(--ink); cursor: pointer; }
 .rack.over, .set.over .tiles { outline: 1px solid var(--ink); outline-offset: 3px; }
 .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.controls .spacer { flex: 1; }
+.controls .hint-group { margin-left: auto; display: flex; gap: 8px; justify-content: flex-end; }   /* stays at the right, even on its own line */
+@media (max-width: 520px) { .controls .hint-group { flex-basis: 100%; } }   /* phones: a row of its own, so Hint and Play hint share a spot */
 .check { font-size: 14px; color: var(--muted); min-height: 1.4em; }
 .check.ok { color: var(--ink); }
 .small { padding: 7px 10px; font-size: 13px; }
@@ -245,10 +246,12 @@ footer { margin-top: 12px; }
           <button type="button" class="primary" id="btn-done">Done</button>
           <button type="button" id="btn-draw">Draw a tile</button>
           <button type="button" id="btn-reset">Reset turn</button>
-          <span class="spacer"></span>
-          <button type="button" id="btn-hint">Hint</button>
-          <button type="button" class="primary" id="btn-apply" hidden>Play hint</button>
-          <button type="button" id="btn-close-hint" hidden>Close hint</button>
+          <!-- right-aligned, last button rightmost: after Hint, Play hint takes Hint's place under the pointer -->
+          <span class="hint-group">
+            <button type="button" id="btn-close-hint" hidden>Close hint</button>
+            <button type="button" class="primary" id="btn-apply" hidden>Play hint</button>
+            <button type="button" id="btn-hint">Hint</button>
+          </span>
         </div>
       </section>
     </div>
@@ -870,6 +873,7 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
       say(`${back}You can play ${move.played.length} ${move.played.length === 1 ? "tile" : "tiles"}${move.points ? `, opening with ${move.points} points` : extra}. The table shows the result: each arrow runs from a numbered tile in your rack to its dashed spot with the same number. Play hint plays it; Close hint goes back to playing yourself.`);
     }
     render();
+    if (S.hint) $("btn-apply").focus({ preventScroll: true });   // the Hint button is hidden now; its stand-in takes focus
   }
 
   function sameTable(move, table) {
@@ -976,7 +980,7 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
       n.addEventListener("click", () => moveTo("new"));
       dropTarget(n, "new");
       table.appendChild(n);
-    } else if (!S.table.length) {
+    } else if (!shown.length) {
       const e = document.createElement("span");
       e.className = "empty";
       e.textContent = "The table is empty.";
@@ -1000,6 +1004,7 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
     $("btn-draw").textContent = S.pool.length ? "Draw a tile" : "Pass";
     $("btn-reset").disabled = !mine;
     $("btn-hint").disabled = !mine;
+    $("btn-hint").hidden = !!(mine && S.hint);      // while a hint shows, Play hint stands in its place
     $("btn-apply").hidden = !(mine && S.hint);
     $("btn-close-hint").hidden = !(mine && S.hint);
     $("btn-apply").textContent = S.hint && S.hint.draw ? (S.pool.length ? "Draw a tile" : "Pass") : "Play hint";
@@ -1089,14 +1094,25 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
   $("btn-done").addEventListener("click", done);
   $("btn-draw").addEventListener("click", () => myTurn() && drawAndEnd());
   $("btn-reset").addEventListener("click", () => { if (myTurn()) { resetTurn(); S.hint = null; S.beforeHint = null; say("The table is back as it was at the start of your turn."); render(); } });
-  $("btn-hint").addEventListener("click", hint);
+  // Run fn without the hint buttons moving on screen: on phones the message above the rack changes height with
+  // the hint, so scroll by however far the buttons moved, and Play hint lands under the finger that pressed Hint.
+  function keepButtonsStill(fn) {
+    const group = document.querySelector(".hint-group"), before = group.getBoundingClientRect().top;
+    fn();
+    const moved = group.getBoundingClientRect().top - before;
+    if (moved) scrollBy(0, moved);
+  }
+  $("btn-hint").addEventListener("click", () => keepButtonsStill(hint));
   $("btn-apply").addEventListener("click", applyHint);
   $("btn-close-hint").addEventListener("click", () => {
     if (!myTurn() || !S.hint) return;
-    const restored = !!S.beforeHint;
-    closeHint();
-    say(restored ? "Hint closed: your moves are back." : "Hint closed.");
-    render();
+    keepButtonsStill(() => {
+      const restored = !!S.beforeHint;
+      closeHint();
+      say(restored ? "Hint closed: your moves are back." : "Hint closed.");
+      render();
+    });
+    $("btn-hint").focus({ preventScroll: true });
   });
   $("btn-next").addEventListener("click", newRound);
   $("btn-sort-colour").addEventListener("click", () => { sortRack("colour"); render(); });
