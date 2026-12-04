@@ -248,6 +248,7 @@ footer { margin-top: 12px; }
           <span class="spacer"></span>
           <button type="button" id="btn-hint">Hint</button>
           <button type="button" class="primary" id="btn-apply" hidden>Play hint</button>
+          <button type="button" id="btn-close-hint" hidden>Close hint</button>
         </div>
       </section>
     </div>
@@ -310,7 +311,7 @@ footer { margin-top: 12px; }
       <p><b>Your turn:</b> select tiles, then click a set to add them, <b>New set</b> to start one, or your rack to take back tiles you played this turn. On a computer you can also drag tiles. Once you have opened, you may split, join and rearrange any sets on the table. Press <b>Done</b> when every set is valid and you have played at least one tile, or <b>Draw a tile</b> to put the table back and end your turn. Table tiles, jokers included, never go back to a rack.</p>
       <p><b>Timer:</b> if the minute runs out, the table goes back to how it was and you draw a tile.</p>
       <p><b>Winning:</b> the first to empty their rack wins the round. Everyone else loses the points left on their rack (a joker costs 30) and the winner gains their total. If the pool runs out and a full round passes with no play, the lowest rack wins.</p>
-      <p><b>Hint:</b> shows the play that puts the most tiles from your rack on the table, rearranging the table if that helps. While a hint shows, the table shows the result: dashed tiles mark where your rack tiles go, with an arrow from each one, and the label under each set says whether it is new, added to, or rearranged. <b>Play hint</b> plays it for you and ends your turn; clicking any tile closes the hint. When there is nothing to play, the hint's button draws a tile instead.</p>
+      <p><b>Hint:</b> shows the play that puts the most tiles from your rack on the table, rearranging the table if that helps. While a hint shows, the table shows the result: dashed tiles mark where your rack tiles go, with an arrow from each one, and the label under each set says whether it is new, added to, or rearranged. <b>Play hint</b> plays it for you and ends your turn. <b>Close hint</b>, or clicking any tile, closes it and brings back any moves you had made before asking. When there is nothing to play, the hint's button draws a tile instead.</p>
     </div>
   </section>
 
@@ -618,6 +619,7 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
     S.snap = { table: S.table.map((s) => s.slice()), rack: p.rack.slice() };
     S.sel = new Set();
     S.hint = null;
+    S.beforeHint = null;
     if (!S.pool.length && S.idle >= S.players.length) return endRound(null);
     if (p.human) {
       S.left = TURN_SECONDS;
@@ -815,14 +817,21 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
     return new Map(human().rack.filter((t) => ids.has(t.id)).map((t, i) => [t.id, i + 1]));
   }
 
+  // Close the hint and bring back the table and rack as they were when Hint was pressed.
   function closeHint() {
+    if (S.beforeHint) {
+      S.table = S.beforeHint.table;
+      human().rack = S.beforeHint.rack;
+      S.beforeHint = null;
+    }
     S.hint = null;
+    S.sel = new Set();
     say("");
   }
 
   function toggle(id) {
     if (!myTurn()) return;
-    if (previewing()) closeHint();     // touching a tile ends the preview; the click then selects as usual
+    if (S.hint) closeHint();     // touching a tile closes any hint (bringing back set-aside moves); the click then selects as usual
     if (!movable(id)) return say("Until you open, the tiles already on the table are out of bounds.", true);
     S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id);
     render();
@@ -844,8 +853,12 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
     const ids = (sets) => JSON.stringify(sets.map((x) => x.map((t) => t.id)));
     const rackIds = (rack) => rack.map((t) => t.id).sort((a, b) => a - b).join();   // sorting the rack is not a move
     const moved = ids(S.table) !== ids(S.snap.table) || rackIds(p.rack) !== rackIds(S.snap.rack);
-    if (moved) resetTurn();
-    const back = moved ? "Your moves this turn were put back. " : "";
+    // set the moves aside rather than lose them: Close hint brings them back
+    if (moved) {
+      S.beforeHint = { table: S.table.map((x) => x.slice()), rack: p.rack.slice() };
+      resetTurn();
+    }
+    const back = moved ? "Your moves this turn are set aside for the hint; Close hint brings them back. " : "";
     const move = computerMove(S.snap.table, S.snap.rack, p.opened, "hard", 400000);
     if (!move) {
       S.hint = { draw: true };     // nothing to play: the hint's button draws instead
@@ -854,7 +867,7 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
     } else {
       S.hint = move;
       const extra = p.opened && move.sets.length && !sameTable(move, S.snap.table) ? ", rearranging the table" : "";
-      say(`${back}You can play ${move.played.length} ${move.played.length === 1 ? "tile" : "tiles"}${move.points ? `, opening with ${move.points} points` : extra}. The table shows the result: each arrow runs from a numbered tile in your rack to its dashed spot with the same number. Play hint plays it; click any tile to close the hint and play yourself.`);
+      say(`${back}You can play ${move.played.length} ${move.played.length === 1 ? "tile" : "tiles"}${move.points ? `, opening with ${move.points} points` : extra}. The table shows the result: each arrow runs from a numbered tile in your rack to its dashed spot with the same number. Play hint plays it; Close hint goes back to playing yourself.`);
     }
     render();
   }
@@ -866,6 +879,7 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
   // Carry out the hint in one step: play its move and end the turn, or draw a tile when the hint is to draw.
   function applyHint() {
     if (!myTurn() || !S.hint) return;
+    S.beforeHint = null;
     if (S.hint.draw) { S.hint = null; return drawAndEnd(); }
     const ids = new Set(S.hint.played.map((t) => t.id));
     S.table = S.hint.sets.map((s) => s.slice());
@@ -987,6 +1001,7 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
     $("btn-reset").disabled = !mine;
     $("btn-hint").disabled = !mine;
     $("btn-apply").hidden = !(mine && S.hint);
+    $("btn-close-hint").hidden = !(mine && S.hint);
     $("btn-apply").textContent = S.hint && S.hint.draw ? (S.pool.length ? "Draw a tile" : "Pass") : "Play hint";
 
     // side
@@ -1073,9 +1088,16 @@ function computerMove(sets, rack, opened, level, budget = 300000) {
   addEventListener("resize", drawArrows);
   $("btn-done").addEventListener("click", done);
   $("btn-draw").addEventListener("click", () => myTurn() && drawAndEnd());
-  $("btn-reset").addEventListener("click", () => { if (myTurn()) { resetTurn(); say("The table is back as it was at the start of your turn."); render(); } });
+  $("btn-reset").addEventListener("click", () => { if (myTurn()) { resetTurn(); S.hint = null; S.beforeHint = null; say("The table is back as it was at the start of your turn."); render(); } });
   $("btn-hint").addEventListener("click", hint);
   $("btn-apply").addEventListener("click", applyHint);
+  $("btn-close-hint").addEventListener("click", () => {
+    if (!myTurn() || !S.hint) return;
+    const restored = !!S.beforeHint;
+    closeHint();
+    say(restored ? "Hint closed: your moves are back." : "Hint closed.");
+    render();
+  });
   $("btn-next").addEventListener("click", newRound);
   $("btn-sort-colour").addEventListener("click", () => { sortRack("colour"); render(); });
   $("btn-sort-number").addEventListener("click", () => { sortRack("number"); render(); });
